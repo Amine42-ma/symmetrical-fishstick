@@ -1,0 +1,60 @@
+name: Build game
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+env:
+  GODOT_VERSION: "4.3"
+
+jobs:
+  export:
+    name: Export ${{ matrix.preset }}
+    runs-on: ubuntu-22.04
+    container:
+      image: barichello/godot-ci:4.3
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: Android
+            path: build/android/HouseOfFear.apk
+          - preset: Windows
+            path: build/windows/HouseOfFear.exe
+          - preset: Linux
+            path: build/linux/HouseOfFear.x86_64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Godot templates
+        run: |
+          if [ "$HOME" != "/root" ]; then
+            mkdir -v -p ~/.local/share/godot/export_templates/
+            mkdir -v -p ~/.config/
+            mv /root/.config/godot ~/.config/godot
+            mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          fi
+
+      - name: Android debug keystore
+        if: matrix.preset == 'Android'
+        run: |
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore /tmp/debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=/tmp/debug.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> $GITHUB_ENV
+
+      - name: Import resources
+        run: godot --headless --verbose --import || true
+
+      - name: Export
+        run: |
+          mkdir -v -p "$(dirname '${{ matrix.path }}')"
+          godot --headless --verbose --export-debug "${{ matrix.preset }}" "${{ matrix.path }}"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: HouseOfFear-${{ matrix.preset }}
+          path: build/
